@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { db } from "@/integrations/supabase/external-client";
 import { AUTH_CALLBACK_URL } from "@/lib/payroll-build-config";
+import { IosInstallGuide } from "@/components/pwa/IosInstallGuide";
 
 export function LoginPage({ authNotice = "" }: { authNotice?: string }) {
   const [email, setEmail] = useState("");
@@ -259,6 +260,7 @@ export function LoginPage({ authNotice = "" }: { authNotice?: string }) {
             <p className="mt-6 text-center text-xs leading-5 text-muted-foreground">
               New to passkeys? Sign in with your password, then choose Add passkey in the dashboard.
             </p>
+            <IosInstallGuide className="mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold text-navy hover:bg-muted" />
           </div>
         </section>
       </div>

@@ -33,6 +33,7 @@ import type { Session } from "@supabase/supabase-js";
 
 import { LoginPage } from "@/components/payroll/LoginPage";
 import { PasswordUpdatePage } from "@/components/payroll/LoginPage";
+import { IosInstallGuide } from "@/components/pwa/IosInstallGuide";
 import { getNativeAuthCallbackCode } from "@/lib/native-auth-callback";
 const EmployeesTab = lazy(() =>
   import("@/components/payroll/EmployeesTab").then((module) => ({
@@ -847,6 +848,10 @@ function Dashboard({
           ))}
         </div>
         <div className="floating-menu-tools">
+          <IosInstallGuide
+            className="floating-menu-button"
+            onClick={() => setMobileMenuOpen(false)}
+          />
           <button
             type="button"
             onClick={(event) => {

@@ -78,7 +78,18 @@ export interface PayrollBatch {
   paid_at?: string | null;
 }
 
-export const TRADES = ["CARPENTER", "STEEL FIXER", "HELPER", "MASON", "ELEC", "PLUB", "FORMAN"];
+export const TRADES = [
+  "CARPENTER",
+  "STEEL FIXER",
+  "HELPER",
+  "MASON",
+  "ELEC",
+  "PLUB",
+  "FORMAN",
+  "POLISHER",
+  "TILES",
+  "DRIVER",
+];
 
 export const STATUSES: EmployeeStatus[] = ["Active", "Holiday", "Cancelled"];
 
