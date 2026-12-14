@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { assignmentForDate, syncTimesFromHours, type SiteAssignmentRow } from "../monthly-entry";
+import {
+  assignmentForDate,
+  buildMonthlyForemanOptions,
+  findMonthlyForemanOption,
+  syncTimesFromHours,
+  type SiteAssignmentRow,
+} from "../monthly-entry";
 
 const siteA: SiteAssignmentRow = {
   site: "Site A",
@@ -32,6 +38,37 @@ describe("hours-to-time sync", () => {
   it("ignores invalid or zero hours", () => {
     expect(syncTimesFromHours("06:00", "abc")).toBeNull();
     expect(syncTimesFromHours("06:00", "0")).toBeNull();
+  });
+});
+
+describe("monthly attendance foreman options", () => {
+  it("uses the foreman user as canonical when employee and historical names differ only by punctuation or spacing", () => {
+    expect(
+      buildMonthlyForemanOptions(
+        [{ user_id: "user-1", full_name: "Ali Khan", email: "ali.khan@example.com" }],
+        ["ALI-KHAN", "  Ali,   Khan  ", "Legacy Foreman"],
+      ),
+    ).toEqual([
+      { value: "user-1", userId: "user-1", name: "Ali Khan", label: "Ali Khan" },
+      {
+        value: "legacy:Legacy Foreman",
+        userId: null,
+        name: "Legacy Foreman",
+        label: "Legacy Foreman",
+      },
+    ]);
+  });
+
+  it("matches historical names against the user email alias and keeps unmatched foremen selectable", () => {
+    const options = buildMonthlyForemanOptions(
+      [{ user_id: "user-1", full_name: null, email: "foreman.one@example.com" }],
+      ["Foreman One", "Another Foreman"],
+    );
+    expect(options.map(({ name, userId }) => ({ name, userId }))).toEqual([
+      { name: "foreman.one", userId: "user-1" },
+      { name: "Another Foreman", userId: null },
+    ]);
+    expect(findMonthlyForemanOption(options, "FOREMAN-ONE")?.userId).toBe("user-1");
   });
 });
 

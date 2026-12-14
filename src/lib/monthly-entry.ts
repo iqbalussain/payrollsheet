@@ -14,6 +14,64 @@ export interface DaySite {
   foremanUserId: string;
 }
 
+export interface MonthlyForemanOption {
+  value: string;
+  userId: string | null;
+  name: string;
+  label: string;
+}
+
+export interface MonthlyForemanUser {
+  user_id: string;
+  full_name: string | null;
+  email: string | null;
+}
+
+function normalizedForemanName(value: string) {
+  return value.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+export function buildMonthlyForemanOptions(
+  users: MonthlyForemanUser[],
+  historicalNames: string[],
+): MonthlyForemanOption[] {
+  const options: MonthlyForemanOption[] = users.map((user) => {
+    const name = user.full_name?.trim() || user.email?.split("@")[0] || "Unnamed foreman";
+    return { value: user.user_id, userId: user.user_id, name, label: name };
+  });
+  const knownNames = new Set(
+    users.flatMap((user) =>
+      [user.full_name, user.email?.split("@")[0]]
+        .filter((name): name is string => Boolean(name?.trim()))
+        .map(normalizedForemanName),
+    ),
+  );
+
+  for (const name of historicalNames) {
+    const displayName = name.trim();
+    const normalized = normalizedForemanName(displayName);
+    if (!normalized || knownNames.has(normalized)) continue;
+    knownNames.add(normalized);
+    options.push({
+      value: `legacy:${displayName}`,
+      userId: null,
+      name: displayName,
+      label: displayName,
+    });
+  }
+  return options;
+}
+
+export function findMonthlyForemanOption(
+  options: MonthlyForemanOption[],
+  name: string,
+) {
+  const normalized = normalizedForemanName(name);
+  return normalized
+    ? options.find((option) => normalizedForemanName(option.name) === normalized)
+    : undefined;
+}
+
 /** Out time = In time + hours, wrapping past midnight. */
 export function addHours(inTime: string, hours: number) {
   const [h = 0, m = 0] = inTime.split(":").map(Number);

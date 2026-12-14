@@ -1,4 +1,10 @@
-import { addHours, assignmentForDate, syncTimesFromHours } from "@/lib/monthly-entry";
+import {
+  addHours,
+  assignmentForDate,
+  buildMonthlyForemanOptions,
+  findMonthlyForemanOption,
+  syncTimesFromHours,
+} from "@/lib/monthly-entry";
 import React, { useCallback, useEffect, useMemo, useRef, useState, memo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -270,7 +276,7 @@ const MonthDayRow = memo(function MonthDayRow({
         <select
           value={
             row.foremanUserId ||
-            foremanOptions.find((option) => option.name === row.foreman)?.value ||
+            findMonthlyForemanOption(foremanOptions, row.foreman)?.value ||
             ""
           }
           onChange={(event) => {
@@ -539,34 +545,17 @@ export function MonthlyAttendanceDialog({
   const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
 
   const foremanOptions = useMemo(() => {
-    const options: Array<{ value: string; userId: string | null; name: string; label: string }> = (
-      foremenQuery.data ?? []
-    ).map((user) => ({
-      value: user.user_id,
-      userId: user.user_id,
-      name: user.full_name?.trim() || user.email?.split("@")[0] || "Unnamed foreman",
-      label: user.full_name?.trim() || user.email?.split("@")[0] || "Unnamed foreman",
-    }));
-    const knownNames = new Set(options.map((option) => option.name.toLowerCase()));
-    for (const name of [
+    return buildMonthlyForemanOptions(foremenQuery.data ?? [], [
       ...(timesheetsQuery.data ?? []).map((entry) => entry.foreman),
       ...employees
-        .filter((employee) => employee.trade === "FORMAN")
+        .filter((employee) => employee.trade.trim().toUpperCase() === "FORMAN")
         .map((employee) => employee.name),
-    ]) {
-      const normalized = name.trim().toLowerCase();
-      if (!normalized || knownNames.has(normalized)) continue;
-      knownNames.add(normalized);
-      options.push({ value: `legacy:${name}`, userId: null, name, label: name });
-    }
-    return options;
+    ]);
   }, [employees, foremenQuery.data, timesheetsQuery.data]);
 
   useEffect(() => {
     if (initialForeman && foremanOptions.length && !defaultForemanValue) {
-      const found = foremanOptions.find(
-        (f) => f.name.toLowerCase() === initialForeman.toLowerCase(),
-      );
+      const found = findMonthlyForemanOption(foremanOptions, initialForeman);
       if (found) setDefaultForemanValue(found.value);
     }
   }, [foremanOptions, initialForeman, defaultForemanValue]);
