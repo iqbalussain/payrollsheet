@@ -24,6 +24,11 @@ import {
 } from "@/lib/attendance-import";
 import { downloadAttendanceReport } from "@/lib/attendance-report-pdf";
 import type { TablesInsert } from "@/integrations/supabase/external-types";
+import {
+  chunkRows,
+  describeAttendanceImportError,
+  prepareAttendanceImport,
+} from "@/lib/attendance-import-save";
 import { useProjects } from "@/lib/management-data";
 import { printAttendanceMatrix } from "@/lib/attendance-print";
 import { exportAnnexureAPDF } from "@/lib/pdf/generateAnnexureA";
@@ -307,6 +312,8 @@ export function AttendanceReportTab({ employees }: Props) {
   const [importError, setImportError] = useState("");
   const [isImporting, setIsImporting] = useState(false);
   const [isSavingImport, setIsSavingImport] = useState(false);
+  const [siteChoices, setSiteChoices] = useState<Record<string, string>>({});
+  const [importNotice, setImportNotice] = useState("");
   const saveTimesheets = useSaveTimesheets();
   const [exportingAnnexureA, setExportingAnnexureA] = useState(false);
   const [annexureError, setAnnexureError] = useState("");
@@ -434,11 +441,22 @@ export function AttendanceReportTab({ employees }: Props) {
     entryByEmployeeDay.has(`${row.employeeId}:${row.workDate}`),
   ).length;
 
+  const preparedImport = useMemo(
+    () => prepareAttendanceImport(importRows, projects, siteChoices),
+    [importRows, projects, siteChoices],
+  );
+  const importBlocked =
+    preparedImport.unmatchedSites.length > 0 ||
+    preparedImport.blankSiteRows > 0 ||
+    preparedImport.blankForemanRows > 0;
+
   const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const inputElement = event.currentTarget;
     const file = inputElement.files?.[0];
     if (!file) return;
     setImportError("");
+    setImportNotice("");
+    setSiteChoices({});
     setImportRows([]);
     setReviewSource(null);
     setIsImporting(true);
@@ -459,7 +477,7 @@ export function AttendanceReportTab({ employees }: Props) {
   };
 
   const saveImportedRows = async () => {
-    if (!importRows.length) return;
+    if (!importRows.length || importBlocked) return;
     if (
       existingImportCount > 0 &&
       !window.confirm(
@@ -469,28 +487,22 @@ export function AttendanceReportTab({ employees }: Props) {
       return;
     }
     setIsSavingImport(true);
+    setImportError("");
+    setImportNotice("");
+    const payload = preparedImport.payload as TablesInsert<"timesheets">[];
+    let saved = 0;
     try {
-      const payload: TablesInsert<"timesheets">[] = importRows.map((row) => ({
-        employee_id: row.employeeId,
-        work_date: row.workDate,
-        site: row.site,
-        foreman: row.foreman,
-        project_id: null,
-        foreman_user_id: null,
-        status: row.status,
-        in_time: row.inTime,
-        out_time: row.outTime,
-        break_hours: row.breakHours,
-        overtime_hours: row.overtimeHours,
-        remarks: "Imported from monthly attendance file",
-      }));
-      await saveTimesheets.mutateAsync(payload);
+      // Saved in parts: a whole month in one request can time out, and re-saving a day is harmless.
+      for (const part of chunkRows(payload)) {
+        await saveTimesheets.mutateAsync(part);
+        saved += part.length;
+      }
       setImportRows([]);
-      setImportError("");
+      setSiteChoices({});
+      setImportNotice(`${saved} attendance day(s) saved.`);
     } catch (caughtError) {
-      setImportError(
-        caughtError instanceof Error ? caughtError.message : "Could not save imported attendance.",
-      );
+      console.error("Attendance import save failed", caughtError);
+      setImportError(describeAttendanceImportError(caughtError, { saved, total: payload.length }));
     } finally {
       setIsSavingImport(false);
     }
@@ -730,8 +742,46 @@ export function AttendanceReportTab({ employees }: Props) {
             {importError}
           </p>
         )}
+        {importNotice && (
+          <p role="status" className="rounded-lg border border-money/30 bg-money/5 p-3 text-xs font-semibold text-money">
+            {importNotice}
+          </p>
+        )}
         {importRows.length > 0 && (
           <div className="space-y-2">
+            {importBlocked && (
+              <div role="alert" className="space-y-2 rounded-lg border border-warn/40 bg-warn/10 p-3 text-xs text-slate-800">
+                <p className="font-bold">Fix this before saving</p>
+                {preparedImport.blankSiteRows > 0 && (
+                  <p>{preparedImport.blankSiteRows} row(s) have no site. Fill Default site and choose the file again.</p>
+                )}
+                {preparedImport.blankForemanRows > 0 && (
+                  <p>{preparedImport.blankForemanRows} row(s) have no foreman. Fill Default foreman and choose the file again.</p>
+                )}
+                {preparedImport.unmatchedSites.map((sheetSite) => (
+                  <label key={sheetSite} className="flex flex-wrap items-center gap-2">
+                    <span>
+                      Site “{sheetSite}” is not one of your projects. Save it under:
+                    </span>
+                    <select
+                      aria-label={`Project for ${sheetSite}`}
+                      className={select + " w-auto min-w-40"}
+                      value={siteChoices[sheetSite] ?? ""}
+                      onChange={(event) =>
+                        setSiteChoices((current) => ({ ...current, [sheetSite]: event.target.value }))
+                      }
+                    >
+                      <option value="">Choose project…</option>
+                      {projects.map((project) => (
+                        <option key={project.id} value={project.id}>
+                          {project.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-semibold text-slate-700">
                 {importRows.length} row(s) ready
@@ -742,7 +792,7 @@ export function AttendanceReportTab({ employees }: Props) {
               <button
                 type="button"
                 onClick={() => void saveImportedRows()}
-                disabled={isSavingImport}
+                disabled={isSavingImport || importBlocked}
                 className={btnOutline}
               >
                 {isSavingImport ? (
@@ -775,14 +825,14 @@ export function AttendanceReportTab({ employees }: Props) {
                   </tr>
                 </thead>
                 <tbody>
-                  {importRows.map((row) => (
+                  {importRows.map((row, rowIndex) => (
                     <tr
                       key={`${row.employeeId}:${row.workDate}`}
                       className="border-t border-border"
                     >
                       <td className="px-2 py-1.5">{row.employeeName}</td>
                       <td className="px-2 py-1.5">{row.workDate}</td>
-                      <td className="px-2 py-1.5">{row.site}</td>
+                      <td className="px-2 py-1.5">{preparedImport.payload[rowIndex]?.site ?? row.site}</td>
                       <td className="px-2 py-1.5">{row.foreman}</td>
                       <td className="px-2 py-1.5">{row.status}</td>
                       <td className="px-2 py-1.5">{row.inTime ?? "—"}</td>

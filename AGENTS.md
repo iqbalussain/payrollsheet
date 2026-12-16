@@ -26,3 +26,4 @@
 - Foreman fund edits/deletes are admin-only atomic actions in `fix-foreman-funds.sql`: funds stay at or above confirmed distributions; employee payments reverse through the ledger, never erase.
 - Setup checks (`schema-probe.ts`) probe actions with real parameter names and nulls; the not-found message repeats the requested name, so it proves nothing.
 - `payroll-coverage.ts` compares attendance with employee-month payroll totals; payroll without daily attendance is listed, not flagged (monthly-hours sites).
+- Imported attendance saves (`attendance-import-save.ts`): site must resolve to one project, never by partial name; save in chunks (per-day trigger work); show the database reason.
