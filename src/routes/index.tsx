@@ -1052,7 +1052,12 @@ function Dashboard({
               />
             )}
             {tab === "history" && (
-              <HistoryTab employees={employees} batches={batches} advances={advances} />
+              <HistoryTab
+                employees={employees}
+                batches={batches}
+                advances={advances}
+                notify={notify}
+              />
             )}
             {tab === "slips" && (
               <SlipsTab
