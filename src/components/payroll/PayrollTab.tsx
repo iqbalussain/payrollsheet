@@ -95,6 +95,7 @@ import {
   type PayrollAttendanceDiff,
   type PayrollAttendanceSnapshotEntry,
 } from "@/lib/payroll-attendance-refresh";
+import { appendGeneratedPayrollLines, findPayrollBatchToAppend } from "@/lib/payroll-generation";
 import {
   effectiveRateForMonth,
   effectiveRateOnDate,
@@ -1097,20 +1098,26 @@ export function PayrollTab({
     const missingAttendance = employees.filter(
       (employee) => employee.status === "Active" && !employeesWithAttendance.has(employee.id),
     ).length;
-    setDraft({
-      id: "",
-      month,
-      site: batchSite,
-      project_id: generationSite
-        ? (projects.find((project) => project.name === generationSite)?.id ?? null)
-        : null,
-      foreman: "",
-      status: "DRAFT",
-      lines,
-      attendance_snapshot: monthAttendanceSnapshot,
-    });
+    const projectId = generationSite
+      ? (projects.find((project) => project.name === generationSite)?.id ?? null)
+      : null;
+    const existingBatch = findPayrollBatchToAppend(monthBatches, month, generationSite, projectId);
+    const batchDraft = existingBatch
+      ? appendGeneratedPayrollLines(existingBatch, lines, monthAttendanceSnapshot)
+      : {
+          id: "",
+          month,
+          site: batchSite,
+          project_id: projectId,
+          foreman: "",
+          status: "DRAFT" as const,
+          lines,
+          attendance_snapshot: monthAttendanceSnapshot,
+        };
+    setDraft(batchDraft);
+    const addedCount = batchDraft.lines.length - (existingBatch?.lines.length ?? 0);
     notify(
-      `${lines.length} employee payroll line(s) generated${generationSite ? ` for ${generationSite}` : ""} for review.${skipped ? ` ${skipped} already included or unavailable employee(s) skipped.` : ""}${missingAttendance ? ` ${missingAttendance} active employee(s) had no recorded attendance and were not added.` : ""}${missingAssignments.length ? ` ${missingAssignments.length} employee(s) had no assignment snapshot and were not added.` : ""}${ambiguousAssignments.length ? ` ${ambiguousAssignments.length} employee(s) had ambiguous assignments and were not added.` : ""}${inactive.length ? ` ${inactive.length} inactive or unconfigured employee(s) need review.` : ""}`,
+      `${addedCount} employee payroll line(s) generated${generationSite ? ` for ${generationSite}` : ""}${existingBatch ? " and added to the existing batch" : ""} for review.${skipped ? ` ${skipped} already included or unavailable employee(s) skipped.` : ""}${missingAttendance ? ` ${missingAttendance} active employee(s) had no recorded attendance and were not added.` : ""}${missingAssignments.length ? ` ${missingAssignments.length} employee(s) had no assignment snapshot and were not added.` : ""}${ambiguousAssignments.length ? ` ${ambiguousAssignments.length} employee(s) had ambiguous assignments and were not added.` : ""}${inactive.length ? ` ${inactive.length} inactive or unconfigured employee(s) need review.` : ""}`,
       skipped || missingAttendance > 0 || missingAssignments.length > 0 || ambiguousAssignments.length > 0 || inactive.length > 0 ? "warn" : "ok",
     );
   };
