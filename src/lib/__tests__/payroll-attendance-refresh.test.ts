@@ -55,6 +55,22 @@ describe("payroll attendance refresh", () => {
     ]);
   });
 
+  it("labels same-name site changes when the linked project changes", () => {
+    const diffs = diffPayrollAttendance(
+      [row()],
+      [row({ project_id: "replacement-project" })],
+      new Set([7]),
+    );
+
+    expect(diffs).toContainEqual(
+      expect.objectContaining({
+        field: "Site",
+        oldValue: "North (previous project link)",
+        newValue: "North (current project link)",
+      }),
+    );
+  });
+
   it("reports added and removed records and missing payroll employees", () => {
     const before = [row()];
     const after = [row({ work_date: "2026-11-04" })];

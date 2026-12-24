@@ -673,6 +673,7 @@ export function PayrollTab({
   const [viewingBatch, setViewingBatch] = useState<PayrollBatch | null>(null);
   const [refreshReview, setRefreshReview] = useState<RefreshReview | null>(null);
   const [refreshSelection, setRefreshSelection] = useState<Set<string>>(new Set());
+  const [refreshError, setRefreshError] = useState("");
   const [refreshEmployeeFilter, setRefreshEmployeeFilter] = useState("");
   const [refreshSiteFilter, setRefreshSiteFilter] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -1166,6 +1167,7 @@ export function PayrollTab({
       const diffs = diffPayrollAttendance(batch.attendance_snapshot, current, paidEmployeeIds).filter((diff) => !protectedIds.has(diff.employeeId));
       setRefreshReview({ batch, current, diffs });
       setRefreshSelection(new Set());
+      setRefreshError("");
       setRefreshEmployeeFilter("");
       setRefreshSiteFilter("");
     } catch (error) {
@@ -1503,7 +1505,9 @@ export function PayrollTab({
         `Applied ${selectedDiffs.length} attendance change(s) across ${plans.length} payroll batch(es).`,
       );
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not refresh payroll.", "warn");
+      const message = error instanceof Error ? error.message : "Could not refresh payroll.";
+      setRefreshError(message);
+      notify(message, "warn");
     }
   };
 
@@ -3114,6 +3118,7 @@ export function PayrollTab({
           if (!open && !refreshing) {
             setRefreshReview(null);
             setRefreshSelection(new Set());
+            setRefreshError("");
           }
         }}
       >
@@ -3128,6 +3133,15 @@ export function PayrollTab({
                 : "Compare saved payroll attendance with current attendance."}
             </DialogDescription>
           </DialogHeader>
+          {refreshError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm font-medium text-danger"
+            >
+              <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+              <span>{refreshError}</span>
+            </div>
+          )}
           <div className="flex flex-wrap items-end gap-3 border-b border-border py-3">
             <label className="flex-1 text-xs font-semibold text-slate-600">
               Filter employee
@@ -3243,6 +3257,7 @@ export function PayrollTab({
               className={btnGold}
               disabled={!refreshSelection.size || refreshing}
               onClick={() => {
+                setRefreshError("");
                 setRefreshing(true);
                 void applyRefresh().finally(() => setRefreshing(false));
               }}

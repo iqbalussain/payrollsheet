@@ -575,7 +575,7 @@ function Dashboard({
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3200);
+    const t = setTimeout(() => setToast(null), toast.tone === "warn" ? 8000 : 3200);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -1143,7 +1143,8 @@ function Dashboard({
 
       {toast && (
         <div
-          className={`fixed bottom-24 left-1/2 z-60 flex -translate-x-1/2 items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-lg sm:bottom-5 ${
+          role={toast.tone === "warn" ? "alert" : "status"}
+          className={`fixed bottom-24 left-1/2 z-[110] flex -translate-x-1/2 items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-lg sm:bottom-5 ${
             toast.tone === "warn" ? "bg-danger" : "bg-money"
           }`}
         >

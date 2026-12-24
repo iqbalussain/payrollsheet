@@ -117,16 +117,18 @@ export async function generateWorkerStatementPDF(input: WorkerStatementInput) {
 
   const salaryY = summaryY + 37;
   drawSectionHeading(doc, "2. Monthly Salary & Cash Given", salaryY);
-  const deductionRows = [
+  const deductionRows: Array<[string, number]> = [
     ["Food", salary.food],
     ["Advance repaid", salary.advanceRepaid],
     ["Other deductions", salary.otherDeductions],
-  ].filter(([, amount]) => Number(amount) !== 0) as Array<[string, number]>;
-  const details = [
+  ];
+  const details: Array<[string, string]> = [
     ["Month & site", `${monthLabel(salary.month)} - ${salary.sites.join(", ") || "—"}`],
     ["Salary earned", money(salary.gross)],
     ["Total cuts / deductions", money(salary.totalDeductions)],
-    ...deductionRows.map(([label, amount]) => [label, money(amount)]),
+    ...deductionRows
+      .filter(([, amount]) => Number(amount) !== 0)
+      .map(([label, amount]): [string, string] => [label, money(amount)]),
     ["Cash / bank received", money(salary.received)],
     ["Unpaid salary", money(salary.unpaid)],
   ];

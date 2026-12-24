@@ -126,13 +126,14 @@ export function diffPayrollAttendance(
       });
     }
     if (oldEntry.site !== newEntry.site || oldEntry.project_id !== newEntry.project_id) {
+      const sameSiteName = oldEntry.site === newEntry.site;
       diffs.push({
         id: `${key}:site`,
         employeeId: entry.employee_id,
         workDate: entry.work_date,
         field: "Site",
-        oldValue: oldEntry.site,
-        newValue: newEntry.site,
+        oldValue: sameSiteName ? `${oldEntry.site} (previous project link)` : oldEntry.site,
+        newValue: sameSiteName ? `${newEntry.site} (current project link)` : newEntry.site,
         kind: "changed",
       });
     }
