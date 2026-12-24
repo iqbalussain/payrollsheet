@@ -671,6 +671,7 @@ export function PayrollTab({
     [advances, historicalAdvanceBalances, month],
   );
   const [draft, setDraft] = useState<PayrollBatch | null>(null);
+  const [checkingBatchStatus, setCheckingBatchStatus] = useState(false);
   const [viewingBatch, setViewingBatch] = useState<PayrollBatch | null>(null);
   const [refreshReview, setRefreshReview] = useState<RefreshReview | null>(null);
   const [refreshSelection, setRefreshSelection] = useState<Set<string>>(new Set());
@@ -799,7 +800,7 @@ export function PayrollTab({
     [month, timesheets, monthBatches, generationSite, preview],
   );
   const coverageIssues = coverage.missing + coverage.hoursDiffer;
-  const generateFromTimesheets = (previewOnly = false) => {
+  const generateFromTimesheets = async (previewOnly = false) => {
     if (
       batchesQuery.error ||
       advanceBalancesQuery.error ||
@@ -1101,7 +1102,53 @@ export function PayrollTab({
     const projectId = generationSite
       ? (projects.find((project) => project.name === generationSite)?.id ?? null)
       : null;
-    const existingBatch = findPayrollBatchToAppend(monthBatches, month, generationSite, projectId);
+    let currentBatches = monthBatches;
+    if (generationSite) {
+      setCheckingBatchStatus(true);
+      try {
+        const currentBatchStates = await fetchAllPages<
+          Pick<PayrollBatch, "id" | "month" | "site" | "status"> & {
+            project_id: string | null;
+            paid_at: string | null;
+            paid_by: string | null;
+          }
+        >(() =>
+          dbAny
+            .from("payroll_batches")
+            .select("id,month,site,project_id,status,paid_at,paid_by")
+            .eq("month", month)
+            .order("id"),
+        );
+        const currentStateById = new Map(currentBatchStates.map((batch) => [batch.id, batch]));
+        currentBatches = monthBatches.flatMap((batch) => {
+          const current = currentStateById.get(batch.id);
+          return current
+            ? [
+                {
+                  ...batch,
+                  month: current.month,
+                  site: current.site,
+                  project_id: current.project_id,
+                  status: current.status,
+                  paid_at: current.paid_at,
+                  paid_by: current.paid_by,
+                },
+              ]
+            : [];
+        });
+      } catch (error) {
+        notify(
+          `Could not verify current payroll batch status: ${
+            error instanceof Error ? error.message : "Unknown error"
+          }. No batch was generated.`,
+          "warn",
+        );
+        return;
+      } finally {
+        setCheckingBatchStatus(false);
+      }
+    }
+    const existingBatch = findPayrollBatchToAppend(currentBatches, month, generationSite, projectId);
     const batchDraft = existingBatch
       ? appendGeneratedPayrollLines(existingBatch, lines, monthAttendanceSnapshot)
       : {
@@ -1116,8 +1163,13 @@ export function PayrollTab({
         };
     setDraft(batchDraft);
     const addedCount = batchDraft.lines.length - (existingBatch?.lines.length ?? 0);
+    const mergeMessage = existingBatch
+      ? " and added to the existing batch"
+      : generationSite
+        ? " in a new Draft because no matching editable batch exists"
+        : "";
     notify(
-      `${addedCount} employee payroll line(s) generated${generationSite ? ` for ${generationSite}` : ""}${existingBatch ? " and added to the existing batch" : ""} for review.${skipped ? ` ${skipped} already included or unavailable employee(s) skipped.` : ""}${missingAttendance ? ` ${missingAttendance} active employee(s) had no recorded attendance and were not added.` : ""}${missingAssignments.length ? ` ${missingAssignments.length} employee(s) had no assignment snapshot and were not added.` : ""}${ambiguousAssignments.length ? ` ${ambiguousAssignments.length} employee(s) had ambiguous assignments and were not added.` : ""}${inactive.length ? ` ${inactive.length} inactive or unconfigured employee(s) need review.` : ""}`,
+      `${addedCount} employee payroll line(s) generated${generationSite ? ` for ${generationSite}` : ""}${mergeMessage} for review.${skipped ? ` ${skipped} already included or unavailable employee(s) skipped.` : ""}${missingAttendance ? ` ${missingAttendance} active employee(s) had no recorded attendance and were not added.` : ""}${missingAssignments.length ? ` ${missingAssignments.length} employee(s) had no assignment snapshot and were not added.` : ""}${ambiguousAssignments.length ? ` ${ambiguousAssignments.length} employee(s) had ambiguous assignments and were not added.` : ""}${inactive.length ? ` ${inactive.length} inactive or unconfigured employee(s) need review.` : ""}`,
       skipped || missingAttendance > 0 || missingAssignments.length > 0 || ambiguousAssignments.length > 0 || inactive.length > 0 ? "warn" : "ok",
     );
   };
@@ -2081,7 +2133,7 @@ export function PayrollTab({
           <span className="ml-2">{monthlyCalendarFood(month, 1)} OMR / month</span>
         </div>
         <button
-          onClick={() => generateFromTimesheets(true)}
+          onClick={() => void generateFromTimesheets(true)}
           disabled={
             timesheetsLoading ||
             Boolean(timesheetsError) ||
@@ -2240,33 +2292,46 @@ export function PayrollTab({
                   Cancel
                 </button>
                 <button
-                  onClick={() => generateFromTimesheets(false)}
-                  disabled={saving}
+                  onClick={() => void generateFromTimesheets(false)}
+                  disabled={saving || checkingBatchStatus}
                   className={btnGold}
                 >
-                  {saving ? (
+                  {saving || checkingBatchStatus ? (
                     <LoaderCircle size={15} className="animate-spin" />
                   ) : (
                     <Clock3 size={15} />
                   )}
-                  {saving ? "Generating…" : "Generate payroll"}
+                  {checkingBatchStatus
+                    ? "Checking batch status…"
+                    : saving
+                      ? "Generating…"
+                      : "Generate payroll"}
                 </button>
               </div>
             </div>
           </div>
         )}
         <button
-          onClick={() => generateFromTimesheets()}
+          onClick={() => void generateFromTimesheets()}
           disabled={
             timesheetsLoading ||
             Boolean(timesheetsError) ||
+            checkingBatchStatus ||
             foodDeploymentsQuery.isPending ||
             foodDeploymentsQuery.isError
           }
           className={btnOutline}
         >
-          <Clock3 size={15} />{" "}
-          {timesheetsLoading ? "Loading timesheets…" : "Generate Batch from Timesheets"}
+          {checkingBatchStatus ? (
+            <LoaderCircle size={15} className="animate-spin" />
+          ) : (
+            <Clock3 size={15} />
+          )}{" "}
+          {checkingBatchStatus
+            ? "Checking batch status…"
+            : timesheetsLoading
+              ? "Loading timesheets…"
+              : "Generate Batch from Timesheets"}
         </button>
         <button
           type="button"

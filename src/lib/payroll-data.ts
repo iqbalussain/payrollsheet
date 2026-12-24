@@ -497,6 +497,15 @@ export function useSaveBatch(canDelete = false) {
       if (batchId) {
         const { data: currentBatch, error: batchError } = await supabase.from("payroll_batches").select("*").eq("id", batchId).single();
         if (batchError) throw batchError;
+        if (
+          !canDelete &&
+          batch.lines.some((line) => !line.id && line.employee_id) &&
+          !["DRAFT", "REVIEW"].includes(currentBatch.status)
+        ) {
+          throw new Error(
+            `This batch is now ${currentBatch.status}. New payroll lines can only be added to Draft or Review batches. Refresh payroll and generate again; no lines were saved.`,
+          );
+        }
         previousLines = await fetchAllPages<Tables<"payroll_lines">>(() => supabase.from("payroll_lines").select("*").eq("batch_id", batchId));
         const original = { ...currentBatch, lines: previousLines } as PayrollBatch;
         assertPaidBatchIdentityUnchanged(original, batch);

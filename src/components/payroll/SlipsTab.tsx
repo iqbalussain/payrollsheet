@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Eye,
   FileDown,
   CheckSquare,
   QrCode,
@@ -255,13 +256,13 @@ export function SlipsTab({ employees, batches, advances, notify }: Props) {
                 <th className="px-4 py-3 text-right">Net (OMR)</th>
                 <th className="px-4 py-3 text-right">Paid</th>
                 <th className="px-4 py-3 text-right">Balance</th>
-                <th className="w-12 px-2 py-3 text-center">QR</th>
+                <th className="min-w-22 px-2 py-3 text-center">Slip / QR</th>
               </tr>
             </thead>
             <tbody>
               {visibleRows.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-slate-400">
+                  <td colSpan={10} className="px-4 py-10 text-center text-slate-400">
                     {rows.length
                       ? "No employees match this search."
                       : `No payroll lines for ${monthLabel(month)}.`}
@@ -325,9 +326,11 @@ export function SlipsTab({ employees, batches, advances, notify }: Props) {
                             ]);
                             setPreviewSlip(consolidated ?? null);
                           }}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:border-gold hover:text-gold-dark hover:bg-gold/10 transition"
-                          title="Preview salary slip & QR matrix"
+                          className="inline-flex h-7 items-center justify-center gap-1 rounded-md border border-slate-200 px-2 text-xs font-semibold text-slate-600 transition hover:border-gold hover:bg-gold/10 hover:text-gold-dark"
+                          title="View salary slip and QR code"
                         >
+                          <Eye size={13} />
+                          View
                           <QrCode size={14} />
                         </button>
                       </td>

@@ -955,7 +955,7 @@ function Dashboard({
                 }}
               />
             )}
-            {tab === "attendance" && <AttendanceReportTab employees={employees} />}
+            {tab === "attendance" && <AttendanceReportTab employees={employees} notify={notify} />}
             {tab === "sites" && <SiteMap />}
             {tab === "workforce" && (
               <WorkforceTab employees={employees} role={role} notify={notify} />

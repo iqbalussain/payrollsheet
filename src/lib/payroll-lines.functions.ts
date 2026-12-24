@@ -55,12 +55,31 @@ export const savePayrollLines = createServerFn({ method: "POST" })
 
     if (!data.rows.length) return { rows: [] };
     const batchIds = [...new Set(data.rows.map((row) => row.batch_id))];
-    const targets = await fetchAllPages<PayrollScopeBatch & { project_id: string | null }>(() =>
-      admin.from("payroll_batches").select("id,month,site,project_id").in("id", batchIds),
+    const targets = await fetchAllPages<
+      PayrollScopeBatch & { project_id: string | null; status: string }
+    >(() =>
+      admin
+        .from("payroll_batches")
+        .select("id,month,site,project_id,status")
+        .in("id", batchIds),
     );
     const months = [...new Set(targets.map((batch) => batch.month))];
     if (targets.length !== batchIds.length)
       throw new Error("One or more payroll batches were not found.");
+    if (me.role !== "admin") {
+      const batchesWithNewLines = new Set(
+        data.rows.filter((row) => !row.id).map((row) => row.batch_id),
+      );
+      const closedTarget = targets.find(
+        (target) =>
+          batchesWithNewLines.has(target.id) && !["DRAFT", "REVIEW"].includes(target.status),
+      );
+      if (closedTarget) {
+        throw new Error(
+          `This batch is now ${closedTarget.status}. New payroll lines can only be added to Draft or Review batches. Refresh payroll and generate again; no lines were saved.`,
+        );
+      }
+    }
     if (["manager", "foreman"].includes(me.role)) {
       for (const target of targets) {
         if (!target.project_id)

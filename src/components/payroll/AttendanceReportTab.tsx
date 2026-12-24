@@ -8,6 +8,7 @@ import {
   FileDown,
   Loader2,
   MapPin,
+  Pencil,
   Printer,
   Upload,
   Users,
@@ -32,12 +33,22 @@ import {
 import { useProjects } from "@/lib/management-data";
 import { printAttendanceMatrix } from "@/lib/attendance-print";
 import { exportAnnexureAPDF } from "@/lib/pdf/generateAnnexureA";
-import { btnGold, btnOutline, card, select } from "./ui";
+import { buildAttendanceEditPayload, type AttendanceEditDraft } from "@/lib/attendance-report-edit";
+import { btnGold, btnOutline, card, input, select } from "./ui";
 import { Button } from "@/components/ui/button";
 import { AttendanceImportReviewDialog } from "./AttendanceImportReviewDialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 interface Props {
   employees: Employee[];
+  notify: (message: string, tone?: "ok" | "warn") => void;
 }
 
 interface AttendanceMatrixRow {
@@ -59,6 +70,7 @@ function AttendanceMatrix({
   entryByEmployeeDay,
   columnEntries,
   site,
+  onEdit,
 }: {
   title: string;
   description: string;
@@ -67,6 +79,7 @@ function AttendanceMatrix({
   entryByEmployeeDay: Map<string, TimesheetRecord>;
   columnEntries: TimesheetRecord[];
   site?: string | undefined;
+  onEdit: (entry: TimesheetRecord) => void;
 }) {
   const columnTotals = days.map((date) => {
     const entries = columnEntries.filter((entry) => entry.work_date === date);
@@ -145,6 +158,7 @@ function AttendanceMatrix({
                           date={date}
                           entry={entryByEmployeeDay.get(`${row.id}:${date}`)}
                           site={site}
+                          onEdit={onEdit}
                         />
                       </td>
                     ))}
@@ -198,9 +212,21 @@ function AttendanceMatrix({
   );
 }
 
-function isWorked(entry: TimesheetRecord) {
+function isWorked(entry: Pick<TimesheetRecord, "status">) {
   return entry.status === "PRESENT" || entry.status === "HALF_DAY";
 }
+
+const attendanceStatusOptions: Array<{
+  value: TimesheetRecord["status"];
+  label: string;
+}> = [
+  { value: "PRESENT", label: "Present" },
+  { value: "HALF_DAY", label: "Half day" },
+  { value: "ABSENT", label: "Absent" },
+  { value: "LEAVE", label: "Leave" },
+  { value: "HOLIDAY", label: "Holiday" },
+  { value: "WEEKLY_OFF", label: "Weekly off" },
+];
 
 function isFriday(date: string) {
   return new Date(`${date}T00:00:00`).getDay() === 5;
@@ -218,10 +244,12 @@ function AttendanceCell({
   date,
   entry,
   site,
+  onEdit,
 }: {
   date: string;
   entry: TimesheetRecord | undefined;
   site?: string | undefined;
+  onEdit: (entry: TimesheetRecord) => void;
 }) {
   const worked = entry ? isWorked(entry) : false;
   const isDifferentSite = Boolean(worked && site && entry && entry.site !== site);
@@ -238,9 +266,11 @@ function AttendanceCell({
           ? "L"
           : entry?.status === "HOLIDAY"
             ? "H"
-            : isFriday(date)
-              ? "F"
-              : "";
+            : entry?.status === "WEEKLY_OFF"
+              ? "W"
+              : isFriday(date)
+                ? "F"
+                : "";
   const cellStyle =
     label === "A"
       ? "bg-[#d98270] text-white"
@@ -250,7 +280,9 @@ function AttendanceCell({
           ? "bg-amber-100 font-bold text-amber-900"
           : label === "L" || label === "H"
             ? "bg-slate-100 text-slate-600"
-            : "text-slate-800";
+            : label === "W"
+              ? "bg-slate-100 font-semibold text-slate-600"
+              : "text-slate-800";
   const dateLabel = new Date(`${date}T00:00:00`).toLocaleDateString("en-GB", {
     weekday: "short",
     day: "2-digit",
@@ -260,17 +292,27 @@ function AttendanceCell({
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span
-          tabIndex={0}
+        <button
+          type="button"
+          disabled={!entry}
+          onClick={() => entry && onEdit(entry)}
           data-cell={label || "-"}
-          aria-label={`${dateLabel}: ${label || "no attendance recorded"}`}
-          className={`inline-flex min-h-8 min-w-10 items-center justify-center rounded-sm px-1 text-xs ${cellStyle}`}
+          aria-label={`${dateLabel}: ${label || entry?.status || "no attendance recorded"}${entry ? ", edit attendance" : ""}`}
+          className={`group relative inline-flex min-h-8 min-w-10 items-center justify-center rounded-sm px-1 text-xs ${cellStyle} disabled:cursor-default`}
         >
           {label || "—"}
-        </span>
+          {entry && (
+            <Pencil
+              size={9}
+              aria-hidden="true"
+              className="no-print absolute right-0.5 top-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+            />
+          )}
+        </button>
       </TooltipTrigger>
       <TooltipContent className="max-w-56 space-y-1 text-left">
         <p className="font-semibold">{dateLabel}</p>
+        {entry && <p>Click the cell to edit attendance.</p>}
         {worked && entry ? (
           <>
             <p>{isDifferentSite ? `Worked at: ${entry.site}` : `Site: ${entry.site}`}</p>
@@ -299,7 +341,7 @@ function AttendanceCell({
   );
 }
 
-export function AttendanceReportTab({ employees }: Props) {
+export function AttendanceReportTab({ employees, notify }: Props) {
   const [filter, setFilter] = useState<"staff" | "site">("staff");
   const [month, setMonth] = useState(currentPayrollMonth);
   const [employeeId, setEmployeeId] = useState("");
@@ -317,6 +359,9 @@ export function AttendanceReportTab({ employees }: Props) {
   const saveTimesheets = useSaveTimesheets();
   const [exportingAnnexureA, setExportingAnnexureA] = useState(false);
   const [annexureError, setAnnexureError] = useState("");
+  const [editingEntry, setEditingEntry] = useState<TimesheetRecord | null>(null);
+  const [editDraft, setEditDraft] = useState<AttendanceEditDraft | null>(null);
+  const [editError, setEditError] = useState("");
   const timesheetsQuery = useTimesheetsForMonth(month);
   const batchesQuery = useBatches(month);
   const projectsQuery = useProjects(true);
@@ -440,6 +485,44 @@ export function AttendanceReportTab({ employees }: Props) {
   const existingImportCount = importRows.filter((row) =>
     entryByEmployeeDay.has(`${row.employeeId}:${row.workDate}`),
   ).length;
+
+  const editAttendance = (entry: TimesheetRecord) => {
+    setEditingEntry(entry);
+    setEditDraft({
+      status: entry.status,
+      inTime: entry.in_time?.slice(0, 5) ?? "",
+      outTime: entry.out_time?.slice(0, 5) ?? "",
+      breakHours: String(entry.break_hours ?? 0),
+      overtimeHours: String(entry.overtime_hours ?? 0),
+      remarks: entry.remarks ?? "",
+    });
+    setEditError("");
+  };
+
+  const saveAttendanceEdit = async () => {
+    if (!editingEntry || !editDraft) return;
+    let payload: TablesInsert<"timesheets">;
+    try {
+      payload = buildAttendanceEditPayload(editingEntry, editDraft);
+    } catch (error) {
+      setEditError(
+        error instanceof Error ? error.message : "Check the attendance times and hours.",
+      );
+      return;
+    }
+
+    setEditError("");
+    try {
+      await saveTimesheets.mutateAsync([payload]);
+      setEditingEntry(null);
+      setEditDraft(null);
+      notify("Attendance updated.");
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Could not save the attendance change.";
+      setEditError(message);
+    }
+  };
 
   const preparedImport = useMemo(
     () => prepareAttendanceImport(importRows, projects, siteChoices),
@@ -897,7 +980,7 @@ export function AttendanceReportTab({ employees }: Props) {
             </div>
             <AttendanceMatrix
               title={`${selectedEmployee.name} · ${monthLabel(month)}`}
-              description="Daily net hours. Deductions show the payroll-month total across all sites; hover or focus a cell for shift details."
+              description="Daily net hours. Click a recorded cell to edit attendance; hover or focus for shift details."
               days={reportDays}
               rows={[
                 {
@@ -913,6 +996,7 @@ export function AttendanceReportTab({ employees }: Props) {
               ]}
               entryByEmployeeDay={entryByEmployeeDay}
               columnEntries={employeeRows}
+              onEdit={editAttendance}
             />
           </>
         )
@@ -953,7 +1037,7 @@ export function AttendanceReportTab({ employees }: Props) {
           </div>
           <AttendanceMatrix
             title={`${monthLabel(month)} · ${site}`}
-            description="T means the employee worked at another site. Deductions show each employee’s payroll-month total across all sites."
+            description="Click a recorded cell to edit attendance. T means the employee worked at another site."
             days={reportDays}
             rows={siteRows.map((worker) => ({
               id: worker.id,
@@ -968,9 +1052,174 @@ export function AttendanceReportTab({ employees }: Props) {
             entryByEmployeeDay={entryByEmployeeDay}
             columnEntries={reportRows.filter((entry) => entry.site === site)}
             site={site}
+            onEdit={editAttendance}
           />
         </>
       )}
+      <Dialog
+        open={Boolean(editingEntry)}
+        onOpenChange={(open) => {
+          if (!open && !saveTimesheets.isPending) {
+            setEditingEntry(null);
+            setEditDraft(null);
+            setEditError("");
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit attendance</DialogTitle>
+            <DialogDescription>
+              {editingEntry &&
+                `${employees.find((employee) => employee.id === editingEntry.employee_id)?.name ?? `Employee ${editingEntry.employee_id}`} · ${editingEntry.work_date} · ${editingEntry.site}`}
+              {" · "}Site and foreman are retained. Saved payroll is not recalculated automatically;
+              review any stale batch separately.
+            </DialogDescription>
+          </DialogHeader>
+          {editDraft && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs font-semibold text-slate-600 sm:col-span-2">
+                Attendance status
+                <select
+                  value={editDraft.status}
+                  onChange={(event) => {
+                    const status = event.target.value as TimesheetRecord["status"];
+                    const works = status === "PRESENT" || status === "HALF_DAY";
+                    setEditDraft((current) =>
+                      current
+                        ? {
+                            ...current,
+                            status,
+                            ...(works
+                              ? {}
+                              : {
+                                  inTime: "",
+                                  outTime: "",
+                                  breakHours: "0",
+                                  overtimeHours: "0",
+                                }),
+                          }
+                        : current,
+                    );
+                    setEditError("");
+                  }}
+                  className={select + " mt-1"}
+                >
+                  {attendanceStatusOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                Check-in
+                <input
+                  type="time"
+                  value={editDraft.inTime}
+                  disabled={!isWorked({ status: editDraft.status })}
+                  onChange={(event) =>
+                    setEditDraft((current) =>
+                      current ? { ...current, inTime: event.target.value } : current,
+                    )
+                  }
+                  className={input + " mt-1"}
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                Check-out
+                <input
+                  type="time"
+                  value={editDraft.outTime}
+                  disabled={!isWorked({ status: editDraft.status })}
+                  onChange={(event) =>
+                    setEditDraft((current) =>
+                      current ? { ...current, outTime: event.target.value } : current,
+                    )
+                  }
+                  className={input + " mt-1"}
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                Break hours
+                <input
+                  type="number"
+                  min="0"
+                  step="0.25"
+                  value={editDraft.breakHours}
+                  disabled={!isWorked({ status: editDraft.status })}
+                  onChange={(event) =>
+                    setEditDraft((current) =>
+                      current ? { ...current, breakHours: event.target.value } : current,
+                    )
+                  }
+                  className={input + " mt-1"}
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                Overtime hours
+                <input
+                  type="number"
+                  min="0"
+                  step="0.25"
+                  value={editDraft.overtimeHours}
+                  disabled={!isWorked({ status: editDraft.status })}
+                  onChange={(event) =>
+                    setEditDraft((current) =>
+                      current ? { ...current, overtimeHours: event.target.value } : current,
+                    )
+                  }
+                  className={input + " mt-1"}
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-600 sm:col-span-2">
+                Remarks
+                <textarea
+                  value={editDraft.remarks}
+                  onChange={(event) =>
+                    setEditDraft((current) =>
+                      current ? { ...current, remarks: event.target.value } : current,
+                    )
+                  }
+                  className={input + " mt-1 min-h-20"}
+                />
+              </label>
+            </div>
+          )}
+          {editError && (
+            <p role="alert" className="rounded-lg bg-danger/5 p-3 text-sm text-danger">
+              {editError}
+            </p>
+          )}
+          <DialogFooter>
+            <button
+              type="button"
+              disabled={saveTimesheets.isPending}
+              onClick={() => {
+                setEditingEntry(null);
+                setEditDraft(null);
+                setEditError("");
+              }}
+              className={btnOutline}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!editDraft || saveTimesheets.isPending}
+              onClick={() => void saveAttendanceEdit()}
+              className={btnGold}
+            >
+              {saveTimesheets.isPending ? (
+                <Loader2 size={15} className="animate-spin" />
+              ) : (
+                <Pencil size={15} />
+              )}
+              {saveTimesheets.isPending ? "Saving…" : "Save attendance"}
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }
