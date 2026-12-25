@@ -2425,6 +2425,16 @@ export function PayrollTab({
               </DialogDescription>
             </DialogHeader>
 
+            {draft.lines.some((line) => !line.id && line.employee_id) && (
+              <p className="flex items-center gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900">
+                <AlertTriangle size={14} className="shrink-0" />
+                Unsaved: {draft.lines.filter((line) => !line.id && line.employee_id).length}{" "}
+                employee(s) on this screen are not saved yet. The batch card keeps showing the
+                saved totals (0.00 / 0.00 if nothing is saved) until you press Save batch and it
+                succeeds.
+              </p>
+            )}
+
             <div className="flex flex-wrap items-end gap-3 border-b border-border bg-navy-soft px-4 py-3">
               <div className="min-w-40 flex-1">
                 <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500">
@@ -3087,6 +3097,11 @@ export function PayrollTab({
                   Foreman {b.foreman || "—"} · {b.lines.length} employees · {monthLabel(b.month)} ·{" "}
                   {b.status}
                 </p>
+                {b.lines.length === 0 && (
+                  <span className="mt-1 inline-flex rounded-md bg-amber-100 px-2 py-1 text-[11px] font-bold text-amber-800">
+                    Empty — no employees saved yet
+                  </span>
+                )}
                 {attendanceChanges > 0 && (
                   <span className="mt-1 inline-flex rounded-md bg-amber-100 px-2 py-1 text-[11px] font-bold text-amber-800">
                     Stale · {attendanceChanges} attendance change

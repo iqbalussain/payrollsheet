@@ -479,10 +479,9 @@ function isMissingPayrollSettingsError(
   );
 }
 
-export function useSaveBatch(canDelete = false) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (batch: PayrollBatch) => {
+async function saveBatchWithRollback(batch: PayrollBatch, canDelete: boolean) {
+      let createdBatchId: string | null = null;
+      try {
       const { data: policyRow, error: policyError } = await dbAny
         .from("payroll_settings")
         .select("overtime_multiplier")
@@ -528,6 +527,31 @@ export function useSaveBatch(canDelete = false) {
           await writeCachedRows("payroll_batches", [data]);
         }
       } else {
+        // Validate everything we can before creating the batch: a failed line
+        // save after this insert would otherwise leave an empty 0.00 batch.
+        const newLines = batch.lines.filter((line) => line.employee_id);
+        if (!newLines.length) {
+          throw new Error("Add at least one employee before saving. No batch was created.");
+        }
+        const seenEmployees = new Set<string>();
+        for (const line of newLines) {
+          const employeeId = String(line.employee_id);
+          if (seenEmployees.has(employeeId)) {
+            throw new Error("An employee is listed more than once. No batch was created.");
+          }
+          seenEmployees.add(employeeId);
+          for (const amount of [
+            line.food_deduction,
+            line.prev_advance,
+            line.new_advance,
+            line.other_deduction,
+            line.paid,
+          ]) {
+            if (!Number.isFinite(toNum(amount)) || toNum(amount) < 0) {
+              throw new Error("Payroll amounts cannot be negative. No batch was created.");
+            }
+          }
+        }
         const { data, error } = await supabase
           .from("payroll_batches")
           .insert({
@@ -541,6 +565,7 @@ export function useSaveBatch(canDelete = false) {
           .single();
         if (error) throw error;
         batchId = data.id;
+        createdBatchId = data.id;
         await writeCachedRows("payroll_batches", [data]);
       }
       const rows = linesToSave
@@ -630,13 +655,60 @@ export function useSaveBatch(canDelete = false) {
         writeLocalSnapshot(batchId, batch.attendance_snapshot);
       }
       return batchId;
-    },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["payroll_batches"] });
-      void qc.invalidateQueries({ queryKey: ["payroll_site_allocations"] });
-      void qc.invalidateQueries({ queryKey: ["payroll_lines_month"] });
-      void qc.invalidateQueries({ queryKey: ["payroll_advance_balance_before"] });
-    },
+      } catch (error) {
+        // If this save created the batch and the employee lines never landed,
+        // remove the empty batch instead of leaving a silent 0.00 / 0.00 card.
+        if (createdBatchId) {
+          let removed = false;
+          try {
+            const { data: savedLines, error: linesError } = await supabase
+              .from("payroll_lines")
+              .select("id")
+              .eq("batch_id", createdBatchId)
+              .limit(1);
+            if (linesError) throw linesError;
+            if (!savedLines?.length) {
+              try {
+                await deletePayrollRecord({ data: { type: "payroll", id: createdBatchId } });
+                removed = true;
+              } catch {
+                const { error: deleteError } = await supabase
+                  .from("payroll_batches")
+                  .delete()
+                  .eq("id", createdBatchId);
+                removed = !deleteError;
+              }
+              if (removed) await deleteCachedRows("payroll_batches", [createdBatchId]);
+            } else {
+              removed = true; // Lines did save; keep the batch, surface the real error.
+            }
+          } catch {
+            removed = false;
+          }
+          if (!removed) {
+            const message = error instanceof Error ? error.message : "Could not save payroll batch.";
+            throw new Error(
+              `${message} An empty batch was created but could not be removed automatically — delete the 0.00 batch card, then retry.`,
+            );
+          }
+        }
+        throw error;
+      }
+}
+
+export function useSaveBatch(canDelete = false) {
+  const qc = useQueryClient();
+  const invalidatePayroll = () => {
+    void qc.invalidateQueries({ queryKey: ["payroll_batches"] });
+    void qc.invalidateQueries({ queryKey: ["payroll_site_allocations"] });
+    void qc.invalidateQueries({ queryKey: ["payroll_lines_month"] });
+    void qc.invalidateQueries({ queryKey: ["payroll_advance_balance_before"] });
+  };
+  return useMutation({
+    mutationFn: (batch: PayrollBatch) => saveBatchWithRollback(batch, canDelete),
+    onSuccess: invalidatePayroll,
+    // Refresh even after a failed save so the card never shows stale totals.
+    onError: invalidatePayroll,
   });
 }
 
